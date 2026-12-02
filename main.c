@@ -88,7 +88,8 @@ DateDiff date_difference(int y1, int m1, int d1, int y2, int m2, int d2) {
 }
 
 // GUI
-GtkWidget *cal1, *cal2, *lDiff;
+GtkWidget *cal1, *cal2;
+GtkTextBuffer *text_buffer;
 
 static void day_selected() {
 	guint year1, month1, day1;
@@ -113,7 +114,7 @@ static void day_selected() {
 		dd.weeks, (dd.weeks == 1) ? "неделя" : ((dd.weeks == 0) ? "недель" : "недели"),
 		dd.days, (dd.days == 1) ? "день" : ((dd.days == 0 || dd.days >= 5) ? "дней" : "дня"),
 		diff, ((diff % 100 >= 11 && diff % 100 <= 14) || (diff % 10 == 0 || diff % 10 >= 5) ? "дней" : ((diff % 10 == 1) ? "день" : "дня")));
-	gtk_label_set_label(GTK_LABEL(lDiff), buf);
+	gtk_text_buffer_set_text(text_buffer, buf, -1);
 }
 
 int main(int argc, char *argv[]) {
@@ -135,8 +136,10 @@ int main(int argc, char *argv[]) {
 			gtk_box_pack_start(GTK_BOX(vbox), cal2, FALSE, FALSE, 0);
 
 			gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new("\nОтличие"), FALSE, FALSE, 0);
-			lDiff = gtk_label_new("");
-			gtk_box_pack_start(GTK_BOX(vbox), lDiff, FALSE, FALSE, 0);
+			GtkWidget *text_view = gtk_text_view_new();
+				gtk_text_view_set_editable(GTK_TEXT_VIEW(text_view), FALSE);
+				text_buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
+			gtk_box_pack_start(GTK_BOX(vbox), text_view, FALSE, FALSE, 0);
 		gtk_container_add (GTK_CONTAINER (window), vbox);
 	gtk_widget_show_all(window);
 	gtk_main();
