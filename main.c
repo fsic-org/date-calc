@@ -101,7 +101,7 @@ static void day_selected() {
 	if (diff < 0)
 		diff = -diff;
 
-	DateDiff dd = date_difference(year1, month1, day1, year2, month2, day2);
+	DateDiff dd = date_difference(year1, month1 + 1, day1, year2, month2 + 1, day2);
 	char buf[200];
 	snprintf(buf, sizeof(buf),
 		"%i %s, %i %s, %i %s, %i %s\n"
