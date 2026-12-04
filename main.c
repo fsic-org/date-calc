@@ -91,7 +91,7 @@ DateDiff date_difference(int y1, int m1, int d1, int y2, int m2, int d2) {
 GtkWidget *cal1, *cal2;
 GtkTextBuffer *text_buffer;
 GtkWidget *diff_box, *add_subtract_box;
-GtkWidget *add_radio, *substract_radio;
+GtkWidget *substract_radio;
 GtkWidget *gspin_button_y, *gspin_button_m, *gspin_button_d;
 GtkWidget *combo_box;
 
@@ -218,7 +218,7 @@ int main(int argc, char *argv[]) {
 			add_subtract_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 				
 				GtkWidget *gbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 50);
-					add_radio = gtk_radio_button_new_with_label(NULL, "Добавить");
+					GtkWidget *add_radio = gtk_radio_button_new_with_label(NULL, "Добавить");
 					g_signal_connect(add_radio, "toggled", G_CALLBACK(calculate_date), NULL);
 					substract_radio = gtk_radio_button_new_with_label(gtk_radio_button_get_group(GTK_RADIO_BUTTON(add_radio)), "Вычесть");
 					g_signal_connect(substract_radio, "toggled", G_CALLBACK(calculate_date), NULL);
