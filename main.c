@@ -95,7 +95,7 @@ GtkWidget *substract_radio;
 GtkWidget *gspin_button_y, *gspin_button_m, *gspin_button_d;
 GtkWidget *combo_box;
 
-static void changed_combo_box(GtkWidget *, gpointer data) {
+static void changed_combo_box(GtkWidget *, gpointer) {
     if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 0) {
         gtk_widget_show_all(diff_box);
         gtk_widget_hide(add_subtract_box);
