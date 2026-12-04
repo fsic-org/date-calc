@@ -197,10 +197,10 @@ int main(int argc, char *argv[]) {
 		g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
 		GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 			combo_box = gtk_combo_box_text_new();
-				gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo_box), "ID_01", "Разница между датами");
-				gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo_box), "ID_02", "Добавить/вычесть дни");
+				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Разница между датами");
+				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Добавить/вычесть дни");
 				g_signal_connect(combo_box, "changed", G_CALLBACK(changed_combo_box), NULL);
-				gtk_combo_box_set_active_id(GTK_COMBO_BOX_TEXT(combo_box), "ID_01");
+				gtk_combo_box_set_active(GTK_COMBO_BOX_TEXT(combo_box), 0);
 			gtk_box_pack_start(GTK_BOX(vbox), combo_box, FALSE, FALSE, 0);
 			gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new("От"), FALSE, FALSE, 0);
 			cal1 = gtk_calendar_new();
