@@ -96,14 +96,13 @@ GtkWidget *gspin_button_y, *gspin_button_m, *gspin_button_d;
 GtkWidget *combo_box;
 
 static void changed_combo_box(GtkWidget *, gpointer data) {
-    if (g_strcmp0(gtk_combo_box_get_active_id(combo_box), "ID_01") == 0) {
+    if (gtk_combo_box_get_active(GTK_COMVO_BOX(combo_box)) == 0) {
         gtk_widget_show_all(diff_box);
         gtk_widget_hide(add_subtract_box);
     } else {
         gtk_widget_show_all(add_subtract_box);
         gtk_widget_hide(diff_box);
     }
-    return;
 }
 
 static void calculate_date(GtkWidget *, gpointer) {
@@ -158,8 +157,8 @@ static void calculate_date(GtkWidget *, gpointer) {
     g_date_time_unref(date);
 }
 static void day_selected() {
-	if (g_strcmp0(gtk_combo_box_get_active_id(combo_box), "ID_02") == 0) {
-		changed_combo_box(NULL, NULL);
+	if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 1) {
+		calculate_date(NULL, NULL);
 		return;
 	}
 	guint year1, month1, day1;
