@@ -171,7 +171,7 @@ static void calculate_date() {
 
 static void day_selected() {
 	if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 1) {
-		calculate_date(NULL, NULL);
+		calculate_date();
 		return;
 	}
 	guint year1, month1, day1;
