@@ -21,6 +21,22 @@ static int computeJD(int y, int m, int d) {
 	return ((X1 + X2 + d + B - 1524/*- 1524.5 */));
 }
 
+static void computeYMD(int JD, int *day, int *month, int *year){
+	int Z, A, B, C, D, E, X1;
+
+	Z = JD; //(int)((JD + 43200000)/86400000); == +=0.5 - мы их не вычитаем при формировании JD
+	A = (int)((Z - 1867216.25)/36524.25);
+	A = Z + 1 + A - (A/4);
+	B = A + 1524;
+	C = (int)((B - 122.1)/365.25);
+	D = (36525*C)/100;
+	E = (int)((B-D)/30.6001);
+	X1 = (int)(30.6001*E);
+	*day = B - D - X1;
+	*month = E<14 ? E-1 : E-13;
+	*year = (*month)>2 ? C - 4716 : C - 4715;
+}
+
 static int is_leap(int y) {
 	return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
 }
@@ -31,6 +47,13 @@ static int days_in_month(int y, int m) {
 
 	static const int dim[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 	return dim[m - 1];
+}
+
+static int day_of_week(int y, int m, int d) {
+    static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 3) y -= 1;
+    return (y + y/4 - y/100 + y/400 + t[m-1] + d) % 7;
+    // 0 = Sunday, 1 = Monday, ... 6 = Saturday
 }
 
 /* Число дней в календарном месяце, который непосредственно предшествует m2 в году y2 */
@@ -134,27 +157,16 @@ static void calculate_date(GtkWidget *, gpointer) {
     if (day > days_in_month(year, month))
         day = days_in_month(year, month);
 
-    int jd = computeJD(year, month, day);
-    jd += days;
+    computeYMD(computeJD(year, month, day)+days, &day, &month, &year);
 
-    int a = jd + 32044;
-    int b = (4 * a + 3) / 146097;
-    int c = a - (146097 * b) / 4;
-    int d = (4 * c + 3) / 1461;
-    int e = c - (1461 * d) / 4;
-    int m = (5 * e + 2) / 153;
-
-    day = e - (153 * m + 2) / 5 + 1;
-    month = m + 3 - 12 * (m / 10);
-    year = 100 * b + d - 4800 + (m / 10);
-
-    GDateTime *date = g_date_time_new_local(year, month, day, 0, 0, 0);
-    char *buf = g_date_time_format(date, "%A, %-d %B %Y");
-
+	char buf[100];
+	strftime(buf, sizeof(buf), "%A, %-d %B %Y", &(struct tm){
+			.tm_year = year - 1900,
+			.tm_mon = month - 1,
+			.tm_mday = day,
+			.tm_wday = day_of_week(year, month, day)
+		});
     gtk_text_buffer_set_text(text_buffer, buf, -1);
-
-    g_free(buf);
-    g_date_time_unref(date);
 }
 static void day_selected() {
 	if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 1) {
@@ -197,9 +209,8 @@ int main(int argc, char *argv[]) {
 		GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 			combo_box = gtk_combo_box_text_new();
 				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Разница между датами");
-				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Добавить/вычесть дни");
+				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Добавить/вычесть годы/месяцы/дни");
 				g_signal_connect(combo_box, "changed", G_CALLBACK(changed_combo_box), NULL);
-				gtk_combo_box_set_active(GTK_COMBO_BOX(combo_box), 0);
 			gtk_box_pack_start(GTK_BOX(vbox), combo_box, FALSE, FALSE, 0);
 			gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new("От"), FALSE, FALSE, 0);
 			cal1 = gtk_calendar_new();
@@ -264,7 +275,7 @@ int main(int argc, char *argv[]) {
 
 		gtk_container_add (GTK_CONTAINER (window), vbox);
 	gtk_widget_show_all(window);
-	gtk_widget_hide(add_subtract_box);
+	gtk_combo_box_set_active(GTK_COMBO_BOX(combo_box), 0);
 	gtk_main();
 
 	return 0;
