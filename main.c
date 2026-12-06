@@ -91,7 +91,7 @@ DateDiff date_difference(int y1, int m1, int d1, int y2, int m2, int d2) {
 GtkWidget *cal1, *cal2;
 GtkTextBuffer *text_buffer;
 GtkWidget *diff_box, *add_subtract_box;
-GtkWidget *substract_radio;
+GtkWidget *subtract_radio;
 GtkWidget *gspin_button_y, *gspin_button_m, *gspin_button_d;
 GtkWidget *combo_box;
 
@@ -114,7 +114,7 @@ static void calculate_date(GtkWidget *, gpointer) {
     int months = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(gspin_button_m));
     int days = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(gspin_button_d));
 
-    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(substract_radio))) {
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(subtract_radio))) {
         years = -years;
         months = -months;
         days = -days;
@@ -219,10 +219,10 @@ int main(int argc, char *argv[]) {
 				GtkWidget *gbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 50);
 					GtkWidget *add_radio = gtk_radio_button_new_with_label(NULL, "Добавить");
 					g_signal_connect(add_radio, "toggled", G_CALLBACK(calculate_date), NULL);
-					substract_radio = gtk_radio_button_new_with_label(gtk_radio_button_get_group(GTK_RADIO_BUTTON(add_radio)), "Вычесть");
-					g_signal_connect(substract_radio, "toggled", G_CALLBACK(calculate_date), NULL);
+					subtract_radio = gtk_radio_button_new_with_label(gtk_radio_button_get_group(GTK_RADIO_BUTTON(add_radio)), "Вычесть");
+					g_signal_connect(subtract_radio, "toggled", G_CALLBACK(calculate_date), NULL);
 					gtk_box_pack_start(GTK_BOX(gbox), add_radio, FALSE, FALSE, 0);
-					gtk_box_pack_start(GTK_BOX(gbox), substract_radio, FALSE, FALSE, 0);
+					gtk_box_pack_start(GTK_BOX(gbox), subtract_radio, FALSE, FALSE, 0);
 				gtk_box_pack_start(GTK_BOX(add_subtract_box), gbox, FALSE, FALSE, 0);
 
 				GtkWidget *gbox_y_m_d = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 50);
