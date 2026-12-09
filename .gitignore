@@ -1,0 +1,6 @@
+*.o
+date-calc
+date-calc.exe
+test_date_math
+test_date_math.exe
+.DS_Store

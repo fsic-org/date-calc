@@ -1,282 +1,287 @@
+#include "date_math.h"
+
 #include <gtk/gtk.h>
 
-//https://support.microsoft.com/ru-ru/windows/%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BA%D0%BE%D0%BB%D0%B8%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BD%D0%B5%D0%B9-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D0%B4%D0%B0%D1%82%D0%B0%D0%BC%D0%B8-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B0%D1%82%D1%8B-%D0%B2-%D0%BF%D1%80%D0%BE%D1%88%D0%BB%D0%BE%D0%BC-%D0%B8%D0%BB%D0%B8-%D0%B2-%D0%B1%D1%83%D0%B4%D1%83%D1%89%D0%B5%D0%BC-c12972c8-1c93-a4e6-32d0-0067004faa43
+enum {
+	MODE_DIFF = 0,
+	MODE_ADD_SUB = 1
+};
 
 typedef struct {
-	int years;
-	int months;
-	int weeks;
-	int days;
-} DateDiff;
+	GtkWidget *window;
+	GtkWidget *mode_combo;
+	GtkWidget *cal_from;
+	GtkWidget *cal_to;
+	GtkWidget *diff_box;
+	GtkWidget *add_sub_box;
+	GtkWidget *subtract_radio;
+	GtkWidget *spin_years;
+	GtkWidget *spin_months;
+	GtkWidget *spin_days;
+	GtkWidget *result_label;
+	GtkTextBuffer *result_buffer;
+} AppState;
 
-static int computeJD(int y, int m, int d) {
-	if (m <= 2) {
-		y--;
-		m += 12;
-	}
-	int A = y / 100;
-	int B = 2 - A + (A / 4);
-	int X1 = 36525 * (y + 4716) / 100;
-	int X2 = 306001 * (m + 1) / 10000;
-	return ((X1 + X2 + d + B - 1524/*- 1524.5 */));
+static Date calendar_get_date(GtkCalendar *cal) {
+	guint year = 0, month = 0, day = 0;
+	gtk_calendar_get_date(cal, &year, &month, &day);
+	return (Date){
+		.year = (int)year,
+		.month = (int)month + 1,
+		.day = (int)day,
+	};
 }
 
-static void computeYMD(int JD, int *day, int *month, int *year){
-	int Z, A, B, C, D, E, X1;
-
-	Z = JD; //(int)((JD + 43200000)/86400000); == +=0.5 - мы их не вычитаем при формировании JD
-	A = (int)((Z - 1867216.25)/36524.25);
-	A = Z + 1 + A - (A/4);
-	B = A + 1524;
-	C = (int)((B - 122.1)/365.25);
-	D = (36525*C)/100;
-	E = (int)((B-D)/30.6001);
-	X1 = (int)(30.6001*E);
-	*day = B - D - X1;
-	*month = E<14 ? E-1 : E-13;
-	*year = (*month)>2 ? C - 4716 : C - 4715;
+static void calendar_set_date(GtkCalendar *cal, Date d) {
+	gtk_calendar_select_month(cal, (guint)(d.month - 1), (guint)d.year);
+	gtk_calendar_select_day(cal, (guint)d.day);
 }
 
-static int is_leap(int y) {
-	return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+static Date today_local(void) {
+	GDateTime *now = g_date_time_new_now_local();
+	Date d = {
+		.year = g_date_time_get_year(now),
+		.month = g_date_time_get_month(now),
+		.day = g_date_time_get_day_of_month(now),
+	};
+	g_date_time_unref(now);
+	return d;
 }
 
-static int days_in_month(int y, int m) {
-	if (m == 2 && is_leap(y))
-		return 29;
+static void update_result(AppState *app) {
+	char buf[256];
+	int mode = gtk_combo_box_get_active(GTK_COMBO_BOX(app->mode_combo));
 
-	static const int dim[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-	return dim[m - 1];
-}
-
-static int day_of_week(int y, int m, int d) {
-	static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-	if (m < 3) y -= 1;
-	return (y + y/4 - y/100 + y/400 + t[m-1] + d) % 7;
-	// 0 = Sunday, 1 = Monday, ... 6 = Saturday
-}
-
-/* Число дней в календарном месяце, который непосредственно предшествует m2 в году y2 */
-static int days_in_month_before(int y2, int m2) {
-	if (m2 == 1)
-		return days_in_month(y2 - 1, 12);
-	return days_in_month(y2, m2 - 1);
-}
-
-/* <0 если a раньше b, 0 если равны, >0 если a позже b */
-static int date_cmp(int ya, int ma, int da, int yb, int mb, int db) {
-	if (ya != yb)
-		return ya > yb ? 1 : -1;
-	if (ma != mb)
-		return ma > mb ? 1 : -1;
-	if (da != db)
-		return da > db ? 1 : -1;
-	return 0;
-}
-
-DateDiff date_difference(int y1, int m1, int d1, int y2, int m2, int d2) {
-	int ord = date_cmp(y1, m1, d1, y2, m2, d2);
-	if (ord == 0)
-		return (DateDiff){0, 0, 0, 0};
-	if (ord > 0) {
-		int t;
-
-		t = y1;
-		y1 = y2;
-		y2 = t;
-
-		t = m1;
-		m1 = m2;
-		m2 = t;
-
-		t = d1;
-		d1 = d2;
-		d2 = t;
-	}
-
-	int y = y2 - y1;
-	int m = m2 - m1;
-	int d = d2 - d1;
-
-	if (d < 0) {
-		m--;
-		d += days_in_month_before(y2, m2);
-	}
-	if (m < 0) {
-		y--;
-		m += 12;
-	}
-
-	return (DateDiff){y, m, d / 7, d % 7};
-}
-
-// GUI
-GtkWidget *cal1, *cal2,
-		  *diff_box, *add_subtract_box,
-		  *subtract_radio,
-		  *gspin_button_y, *gspin_button_m, *gspin_button_d,
-		  *combo_box;
-GtkTextBuffer *text_buffer;
-
-static void changed_combo_box() {
-	if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 0) {
-		gtk_widget_show_all(diff_box);
-		gtk_widget_hide(add_subtract_box);
+	if (mode == MODE_DIFF) {
+		Date d1 = calendar_get_date(GTK_CALENDAR(app->cal_from));
+		Date d2 = calendar_get_date(GTK_CALENDAR(app->cal_to));
+		DateDiff dd = date_diff(d1, d2);
+		date_diff_format_ru(dd, buf, sizeof(buf));
 	} else {
-		gtk_widget_show_all(add_subtract_box);
-		gtk_widget_hide(diff_box);
+		Date base = calendar_get_date(GTK_CALENDAR(app->cal_from));
+		int years = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->spin_years));
+		int months = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->spin_months));
+		int days = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->spin_days));
+
+		if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app->subtract_radio))) {
+			years = -years;
+			months = -months;
+			days = -days;
+		}
+
+		Date result = date_add(base, years, months, days);
+		date_format_ru(result, buf, sizeof(buf));
+	}
+
+	gtk_text_buffer_set_text(app->result_buffer, buf, -1);
+}
+
+static void on_mode_changed(GtkComboBox *combo, gpointer user_data) {
+	AppState *app = user_data;
+	int mode = gtk_combo_box_get_active(combo);
+
+	if (mode == MODE_DIFF) {
+		gtk_widget_show_all(app->diff_box);
+		gtk_widget_hide(app->add_sub_box);
+		gtk_label_set_text(GTK_LABEL(app->result_label), "Разница");
+	} else {
+		gtk_widget_show_all(app->add_sub_box);
+		gtk_widget_hide(app->diff_box);
+		gtk_label_set_text(GTK_LABEL(app->result_label), "Результат");
+	}
+
+	update_result(app);
+}
+
+static void on_calendar_changed(GtkCalendar *cal, gpointer user_data) {
+	(void)cal;
+	update_result(user_data);
+}
+
+static void on_radio_toggled(GtkToggleButton *button, gpointer user_data) {
+	if (gtk_toggle_button_get_active(button)) {
+		update_result(user_data);
 	}
 }
 
-static void calculate_date() {
-	guint year, month, day;
-	gtk_calendar_get_date(GTK_CALENDAR(cal1), &year, &month, &day);
-	month++;
-
-	int years = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(gspin_button_y));
-	int months = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(gspin_button_m));
-	int days = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(gspin_button_d));
-
-	if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(subtract_radio))) {
-		years = -years;
-		months = -months;
-		days = -days;
-	}
-
-	year += years;
-
-	int total_months = (month - 1) + months;
-	year += total_months / 12;
-	month = total_months % 12 + 1;
-
-	if (month <= 0) {
-		month += 12;
-		year--;
-	}
-
-	if (day > days_in_month(year, month))
-		day = days_in_month(year, month);
-
-	computeYMD(computeJD(year, month, day)+days, &day, &month, &year);
-
-	char buf[100];
-	strftime(buf, sizeof(buf), "%A, %-d %B %Y", &(struct tm){
-			.tm_year = year - 1900,
-			.tm_mon = month - 1,
-			.tm_mday = day,
-			.tm_wday = day_of_week(year, month, day)
-		});
-	gtk_text_buffer_set_text(text_buffer, buf, -1);
+static void on_spin_changed(GtkSpinButton *spin, gpointer user_data) {
+	(void)spin;
+	update_result(user_data);
 }
 
-static void day_selected() {
-	if (gtk_combo_box_get_active(GTK_COMBO_BOX(combo_box)) == 1) {
-		calculate_date();
-		return;
+static void on_today_clicked(GtkButton *button, gpointer user_data) {
+	(void)button;
+	calendar_set_date(GTK_CALENDAR(user_data), today_local());
+}
+
+static void on_swap_clicked(GtkButton *button, gpointer user_data) {
+	(void)button;
+	AppState *app = user_data;
+	Date d1 = calendar_get_date(GTK_CALENDAR(app->cal_from));
+	Date d2 = calendar_get_date(GTK_CALENDAR(app->cal_to));
+	calendar_set_date(GTK_CALENDAR(app->cal_from), d2);
+	calendar_set_date(GTK_CALENDAR(app->cal_to), d1);
+	update_result(app);
+}
+
+static void on_reset_clicked(GtkButton *button, gpointer user_data) {
+	(void)button;
+	AppState *app = user_data;
+	gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->spin_years), 0.0);
+	gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->spin_months), 0.0);
+	gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->spin_days), 0.0);
+	update_result(app);
+}
+
+static void on_copy_clicked(GtkButton *button, gpointer user_data) {
+	(void)button;
+	AppState *app = user_data;
+	GtkTextIter start, end;
+	gtk_text_buffer_get_bounds(app->result_buffer, &start, &end);
+	gchar *text = gtk_text_buffer_get_text(app->result_buffer, &start, &end, FALSE);
+
+	GtkClipboard *clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+	gtk_clipboard_set_text(clipboard, text, -1);
+	g_free(text);
+}
+
+static GtkWidget *create_spin_column(const char *title, AppState *app, GtkWidget **out_spin) {
+	GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	GtkWidget *label = gtk_label_new(title);
+	gtk_widget_set_halign(label, GTK_ALIGN_START);
+
+	GtkWidget *spin = gtk_spin_button_new_with_range(0.0, 9999.0, 1.0);
+	gtk_spin_button_set_digits(GTK_SPIN_BUTTON(spin), 0);
+	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(spin), TRUE);
+	g_signal_connect(spin, "value-changed", G_CALLBACK(on_spin_changed), app);
+
+	gtk_box_pack_start(GTK_BOX(vbox), label, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(vbox), spin, FALSE, FALSE, 0);
+
+	*out_spin = spin;
+	return vbox;
+}
+
+static GtkWidget *create_section_header(const char *title, GtkWidget **out_label) {
+	GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+	GtkWidget *label = gtk_label_new(title);
+	gtk_widget_set_halign(label, GTK_ALIGN_START);
+	gtk_box_pack_start(GTK_BOX(hbox), label, TRUE, TRUE, 0);
+	if (out_label != NULL) {
+		*out_label = label;
 	}
-	guint year1, month1, day1;
-	gtk_calendar_get_date(GTK_CALENDAR(cal1), &year1, &month1, &day1);
-	month1++;
-	int jd1 = computeJD(year1, month1, day1);
+	return hbox;
+}
 
-	guint year2, month2, day2;
-	gtk_calendar_get_date(GTK_CALENDAR(cal2), &year2, &month2, &day2);
-	month2++;
-	int diff = computeJD(year2, month2, day2) - jd1;
-	if (diff < 0)
-		diff = -diff;
+static GtkWidget *create_calendar(AppState *app) {
+	GtkWidget *cal = gtk_calendar_new();
+	g_signal_connect(cal, "day-selected", G_CALLBACK(on_calendar_changed), app);
+	g_signal_connect(cal, "month-changed", G_CALLBACK(on_calendar_changed), app);
+	return cal;
+}
 
-	DateDiff dd = date_difference(year1, month1, day1, year2, month2, day2);
-	char buf[200];
-	snprintf(buf, sizeof(buf),
-		"%i %s, %i %s, %i %s, %i %s\n"
-		"(%i %s)",
-		dd.years, ((dd.years % 100 >= 11 && dd.years % 100 <= 14) || (dd.years % 10 == 0 || dd.years % 10 >= 5)) ? "лет" : (( dd.years % 10 == 1) ? "год" : "года"),
-		dd.months, (dd.months == 1) ? "месяц" : ((dd.months == 0 || dd.months >= 5) ? "месяцев" : "месяца"),
-		dd.weeks, (dd.weeks == 1) ? "неделя" : ((dd.weeks == 0) ? "недель" : "недели"),
-		dd.days, (dd.days == 1) ? "день" : ((dd.days == 0 || dd.days >= 5) ? "дней" : "дня"),
-		diff, ((diff % 100 >= 11 && diff % 100 <= 14) || (diff % 10 == 0 || diff % 10 >= 5) ? "дней" : ((diff % 10 == 1) ? "день" : "дня")));
-	gtk_text_buffer_set_text(text_buffer, buf, -1);
+static void build_ui(AppState *app) {
+	app->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+	gtk_window_set_title(GTK_WINDOW(app->window), "Вычисление дат");
+	gtk_window_set_default_size(GTK_WINDOW(app->window), 360, -1);
+	gtk_window_set_resizable(GTK_WINDOW(app->window), FALSE);
+	g_signal_connect(app->window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+
+	GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	gtk_container_set_border_width(GTK_CONTAINER(vbox), 12);
+
+	/* Mode selector */
+	app->mode_combo = gtk_combo_box_text_new();
+	gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->mode_combo),
+		"Разница между датами");
+	gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->mode_combo),
+		"Добавить / вычесть годы, месяцы, дни");
+	g_signal_connect(app->mode_combo, "changed", G_CALLBACK(on_mode_changed), app);
+	gtk_box_pack_start(GTK_BOX(vbox), app->mode_combo, FALSE, FALSE, 0);
+
+	/* "From" date */
+	app->cal_from = create_calendar(app);
+	GtkWidget *from_header = create_section_header("От", NULL);
+	GtkWidget *today_from_btn = gtk_button_new_with_label("Сегодня");
+	g_signal_connect(today_from_btn, "clicked", G_CALLBACK(on_today_clicked), app->cal_from);
+	gtk_box_pack_end(GTK_BOX(from_header), today_from_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(vbox), from_header, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(vbox), app->cal_from, FALSE, FALSE, 0);
+
+	/* Mode 1: Date difference */
+	app->diff_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	app->cal_to = create_calendar(app);
+	GtkWidget *to_header = create_section_header("До", NULL);
+	GtkWidget *today_to_btn = gtk_button_new_with_label("Сегодня");
+	GtkWidget *swap_btn = gtk_button_new_with_label("⇄ Поменять");
+	g_signal_connect(today_to_btn, "clicked", G_CALLBACK(on_today_clicked), app->cal_to);
+	g_signal_connect(swap_btn, "clicked", G_CALLBACK(on_swap_clicked), app);
+	gtk_box_pack_end(GTK_BOX(to_header), today_to_btn, FALSE, FALSE, 0);
+	gtk_box_pack_end(GTK_BOX(to_header), swap_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(app->diff_box), to_header, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(app->diff_box), app->cal_to, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(vbox), app->diff_box, FALSE, FALSE, 0);
+
+	/* Mode 2: Add / Subtract */
+	app->add_sub_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+
+	GtkWidget *op_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+	GtkWidget *add_radio = gtk_radio_button_new_with_label(NULL, "Добавить");
+	app->subtract_radio = gtk_radio_button_new_with_label_from_widget(
+		GTK_RADIO_BUTTON(add_radio), "Вычесть");
+	GtkWidget *reset_btn = gtk_button_new_with_label("Сбросить");
+	g_signal_connect(add_radio, "toggled", G_CALLBACK(on_radio_toggled), app);
+	g_signal_connect(app->subtract_radio, "toggled", G_CALLBACK(on_radio_toggled), app);
+	g_signal_connect(reset_btn, "clicked", G_CALLBACK(on_reset_clicked), app);
+	gtk_box_pack_start(GTK_BOX(op_box), add_radio, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(op_box), app->subtract_radio, FALSE, FALSE, 0);
+	gtk_box_pack_end(GTK_BOX(op_box), reset_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(app->add_sub_box), op_box, FALSE, FALSE, 0);
+
+	GtkWidget *spins_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+	gtk_box_set_homogeneous(GTK_BOX(spins_box), TRUE);
+	gtk_box_pack_start(GTK_BOX(spins_box),
+		create_spin_column("Годы", app, &app->spin_years), TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(spins_box),
+		create_spin_column("Месяцы", app, &app->spin_months), TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(spins_box),
+		create_spin_column("Дни", app, &app->spin_days), TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(app->add_sub_box), spins_box, FALSE, FALSE, 0);
+
+	gtk_box_pack_start(GTK_BOX(vbox), app->add_sub_box, FALSE, FALSE, 0);
+
+	/* Result section */
+	GtkWidget *result_header = create_section_header("Разница", &app->result_label);
+	GtkWidget *copy_btn = gtk_button_new_with_label("Копировать");
+	g_signal_connect(copy_btn, "clicked", G_CALLBACK(on_copy_clicked), app);
+	gtk_box_pack_end(GTK_BOX(result_header), copy_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(vbox), result_header, FALSE, FALSE, 0);
+
+	GtkWidget *frame = gtk_frame_new(NULL);
+	gtk_frame_set_shadow_type(GTK_FRAME(frame), GTK_SHADOW_IN);
+	GtkWidget *text_view = gtk_text_view_new();
+	gtk_text_view_set_editable(GTK_TEXT_VIEW(text_view), FALSE);
+	gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(text_view), FALSE);
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(text_view), GTK_WRAP_WORD_CHAR);
+	gtk_text_view_set_left_margin(GTK_TEXT_VIEW(text_view), 8);
+	gtk_text_view_set_right_margin(GTK_TEXT_VIEW(text_view), 8);
+	gtk_text_view_set_top_margin(GTK_TEXT_VIEW(text_view), 6);
+	gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(text_view), 6);
+	app->result_buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
+	gtk_container_add(GTK_CONTAINER(frame), text_view);
+	gtk_box_pack_start(GTK_BOX(vbox), frame, FALSE, FALSE, 0);
+
+	gtk_container_add(GTK_CONTAINER(app->window), vbox);
+	gtk_widget_show_all(app->window);
+	gtk_combo_box_set_active(GTK_COMBO_BOX(app->mode_combo), MODE_DIFF);
 }
 
 int main(int argc, char *argv[]) {
 	gtk_init(&argc, &argv);
 
-	GtkWidget *window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
-		gtk_window_set_title(GTK_WINDOW(window), "Вычисление дат");
-		gtk_window_set_default_size(GTK_WINDOW(window), 350, -1);
-		gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
-		g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
-		GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-			combo_box = gtk_combo_box_text_new();
-				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Разница между датами");
-				gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo_box), "Добавить/вычесть годы/месяцы/дни");
-				g_signal_connect(combo_box, "changed", G_CALLBACK(changed_combo_box), NULL);
-			gtk_box_pack_start(GTK_BOX(vbox), combo_box, FALSE, FALSE, 0);
-			gtk_box_pack_start(GTK_BOX(vbox), gtk_label_new("От"), FALSE, FALSE, 0);
-			cal1 = gtk_calendar_new();
-				g_signal_connect(cal1, "day-selected", G_CALLBACK(day_selected), NULL);
-			gtk_box_pack_start(GTK_BOX(vbox), cal1, FALSE, FALSE, 0);
-			diff_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	AppState app = {0};
+	build_ui(&app);
 
-				gtk_box_pack_start(GTK_BOX(diff_box), gtk_label_new("\nДо"), FALSE, FALSE, 0);
-				cal2 = gtk_calendar_new();
-					g_signal_connect(cal2, "day-selected", G_CALLBACK(day_selected), NULL);
-				gtk_box_pack_start(GTK_BOX(diff_box), cal2, FALSE, FALSE, 0);
-
-				gtk_box_pack_start(GTK_BOX(diff_box), gtk_label_new("\nОтличие"), FALSE, FALSE, 0);
-			gtk_box_pack_start(GTK_BOX(vbox), diff_box, FALSE, FALSE, 0);
-			add_subtract_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-
-				GtkWidget *gbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 50);
-					GtkWidget *add_radio = gtk_radio_button_new_with_label(NULL, "Добавить");
-					g_signal_connect(add_radio, "toggled", G_CALLBACK(calculate_date), NULL);
-					subtract_radio = gtk_radio_button_new_with_label(gtk_radio_button_get_group(GTK_RADIO_BUTTON(add_radio)), "Вычесть");
-					g_signal_connect(subtract_radio, "toggled", G_CALLBACK(calculate_date), NULL);
-					gtk_box_pack_start(GTK_BOX(gbox), add_radio, FALSE, FALSE, 0);
-					gtk_box_pack_start(GTK_BOX(gbox), subtract_radio, FALSE, FALSE, 0);
-				gtk_box_pack_start(GTK_BOX(add_subtract_box), gbox, FALSE, FALSE, 0);
-
-				GtkWidget *gbox_y_m_d = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 50);
-					GtkWidget *vbox_y = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-						gtk_box_pack_start(GTK_BOX(vbox_y), gtk_label_new("Годы"), FALSE, FALSE, 0);
-						gspin_button_y = gtk_spin_button_new_with_range(0.0, 9999.0, 1.0);
-							gtk_spin_button_set_digits(GTK_SPIN_BUTTON(gspin_button_y), 0);
-							gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(gspin_button_y), TRUE);
-							g_signal_connect(gspin_button_y, "value_changed", G_CALLBACK(calculate_date), NULL);
-						gtk_box_pack_start(GTK_BOX(vbox_y), gspin_button_y, FALSE, FALSE, 0);
-					GtkWidget *vbox_m = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-						gtk_box_pack_start(GTK_BOX(vbox_m), gtk_label_new("Месяцы"), FALSE, FALSE, 0);
-							gspin_button_m = gtk_spin_button_new_with_range(0.0, 9999.0, 1.0);
-														gtk_spin_button_set_digits(GTK_SPIN_BUTTON(gspin_button_m), 0);
-														gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(gspin_button_m), TRUE);
-								g_signal_connect(gspin_button_m, "value_changed", G_CALLBACK(calculate_date), NULL);
-							gtk_box_pack_start(GTK_BOX(vbox_m), gspin_button_m, FALSE, FALSE, 0);
-					GtkWidget *vbox_d = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-						gtk_box_pack_start(GTK_BOX(vbox_d), gtk_label_new("Дни"), FALSE, FALSE, 0);
-						gspin_button_d = gtk_spin_button_new_with_range(0.0, 9999.0, 1.0);
-													gtk_spin_button_set_digits(GTK_SPIN_BUTTON(gspin_button_d), 0);
-													gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(gspin_button_d), TRUE);
-							g_signal_connect(gspin_button_d, "value_changed", G_CALLBACK(calculate_date), NULL);
-						gtk_box_pack_start(GTK_BOX(vbox_d), gspin_button_d, FALSE, FALSE, 0);
-
-					gtk_box_pack_start(GTK_BOX(gbox_y_m_d), vbox_y, FALSE, FALSE, 0);
-					gtk_box_pack_start(GTK_BOX(gbox_y_m_d), vbox_m, FALSE, FALSE, 0);
-					gtk_box_pack_start(GTK_BOX(gbox_y_m_d), vbox_d, FALSE, FALSE, 0);
-
-				gtk_box_pack_start(GTK_BOX(add_subtract_box), gbox_y_m_d, FALSE, FALSE, 0);
-
-				gtk_box_pack_start(GTK_BOX(add_subtract_box), gtk_label_new("\nДата:"), FALSE, FALSE, 0);
-
-			gtk_box_pack_start(GTK_BOX(vbox), add_subtract_box, FALSE, FALSE, 0);
-			GtkWidget *text_view = gtk_text_view_new();
-				gtk_text_view_set_editable(GTK_TEXT_VIEW(text_view), FALSE);
-				text_buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
-			gtk_box_pack_start(GTK_BOX(vbox), text_view, FALSE, FALSE, 0);
-		gtk_container_add (GTK_CONTAINER (window), vbox);
-	gtk_widget_show_all(window);
-	gtk_combo_box_set_active(GTK_COMBO_BOX(combo_box), 0);
 	gtk_main();
-
 	return 0;
 }

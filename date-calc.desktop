@@ -3,11 +3,11 @@ Name[ru]=Вычисление дат
 Name=Date Calculator
 GenericName[ru]=Вычисление дат
 GenericName=Date Calculator
-Exec=env XKB_CONFIG_ROOT=/usr/share/X11/xkb date-calc
+Exec=date-calc
 Icon=accessories-calculator
 Terminal=false
 Type=Application
 StartupNotify=true
-Keywords[ru]=калькулятор;арифметика;вычисления;
-Keywords=calculator;arithmetic;calculations;
+Keywords[ru]=калькулятор;арифметика;вычисления;даты;
+Keywords=calculator;arithmetic;calculations;dates;
 Categories=GTK;Utility;Calculator;

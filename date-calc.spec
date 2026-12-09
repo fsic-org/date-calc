@@ -1,19 +1,31 @@
 Name: date-calc
-Version: 0.1
+Version: 0.3.0
 Release: alt1
 Summary: Date calculator
 License: GPL-3.0-or-later
 Group: System/X11
 
+Source: %name-%version.tar
+
+BuildRequires: gcc
+BuildRequires: pkgconfig(gtk+-3.0)
+
 %description
-%summary
+Simple GTK3 desktop application to calculate the difference between two dates
+and add or subtract years, months, and days.
+
+%prep
+%setup
+
+%build
+%make_build PREFIX=/usr
+
+%check
+make test
 
 %install
-mkdir -p %buildroot/usr/bin
-cp date-calc %buildroot/usr/bin
-mkdir -p %buildroot/usr/share/applications
-cp date-calc.desktop %buildroot/usr/share/applications/date-calc.desktop
+%makeinstall_std PREFIX=/usr
 
 %files
-/usr/bin/date-calc
-/usr/share/applications/date-calc.desktop
+%_bindir/date-calc
+%_desktopdir/date-calc.desktop
